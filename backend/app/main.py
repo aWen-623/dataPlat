@@ -41,6 +41,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # 前端导出报告时需要读取后端返回的真实文件名
+    expose_headers=["Content-Disposition"],
 )
 
 # 注册路由

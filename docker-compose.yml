@@ -1,0 +1,86 @@
+
+services:
+  # PostgreSQL 数据库
+  postgres:
+    image: postgres:15-alpine
+    container_name: dataplat-postgres
+    environment:
+      POSTGRES_DB: dataplat
+      POSTGRES_USER: dataplat
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dataplat123}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dataplat"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Ollama 本地 AI 服务
+  ollama:
+    image: ollama/ollama:latest
+    container_name: dataplat-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+  # 后端 FastAPI 服务
+  backend:
+    build:
+      context: ./backend
+      dockerfile: ../Dockerfile.backend
+    container_name: dataplat-backend
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://dataplat:${POSTGRES_PASSWORD:-dataplat123}@postgres:5432/dataplat
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_NL2SQL_MODEL: sqlcoder:7b
+      OLLAMA_CHAT_MODEL: qwen2.5:7b
+      CORS_ORIGINS: '["http://localhost:5173"]'
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-dataplat-change-this-in-production}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    volumes:
+      - upload_data:/app/uploads
+
+  # 前端 React 服务
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: ../Dockerfile.frontend
+    container_name: dataplat-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+
+  # 初始化服务：自动下载推荐模型
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: dataplat-ollama-init
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        echo "等待 Ollama 服务启动..."
+        sleep 10
+        echo "下载 sqlcoder:7b 模型..."
+        ollama pull sqlcoder:7b
+        echo "下载 qwen2.5:7b 模型..."
+        ollama pull qwen2.5:7b
+        echo "模型下载完成！"
+    depends_on:
+      - ollama
+    profiles:
+      - setup
+
+volumes:
+  postgres_data:
+  ollama_data:
+  upload_data:

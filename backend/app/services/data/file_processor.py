@@ -3,11 +3,9 @@ CSV/Excel 文件处理服务
 支持文件解析、数据类型检测、大文件分块处理
 """
 import os
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any
 import pandas as pd
 from loguru import logger
-
-from app.core.config import settings
 
 
 class FileProcessor:
@@ -104,6 +102,21 @@ class FileProcessor:
                 type_map[col] = "text"
         return type_map
 
+    @staticmethod
+    def _to_scalar(value: Any) -> Any:
+        """numpy / pandas 标量转 Python 原生类型，NaN / inf 转 None"""
+        item = getattr(value, "item", None)
+        if callable(item):
+            try:
+                value = item()
+            except (ValueError, AttributeError):
+                pass
+        if isinstance(value, float) and (
+            value != value or value in (float("inf"), float("-inf"))
+        ):
+            return None
+        return value
+
     def get_stats(self, df: pd.DataFrame) -> Dict[str, Any]:
         """获取数据统计信息"""
         stats = {}
@@ -112,14 +125,18 @@ class FileProcessor:
             col_stats = {"null_count": int(df[col].isnull().sum())}
 
             if pd.api.types.is_numeric_dtype(dtype):
+                has_value = not df[col].isnull().all()
                 col_stats.update({
-                    "min": df[col].min(),
-                    "max": df[col].max(),
-                    "mean": round(float(df[col].mean()), 2) if not df[col].isnull().all() else None,
-                    "std": round(float(df[col].std()), 2) if not df[col].isnull().all() else None,
+                    "min": self._to_scalar(df[col].min()),
+                    "max": self._to_scalar(df[col].max()),
+                    "mean": self._to_scalar(round(float(df[col].mean()), 2)) if has_value else None,
+                    "std": self._to_scalar(round(float(df[col].std()), 2)) if has_value else None,
                 })
             else:
-                col_stats["top_values"] = df[col].value_counts().head(5).to_dict()
+                col_stats["top_values"] = {
+                    str(k): int(v)
+                    for k, v in df[col].value_counts().head(5).items()
+                }
 
             stats[col] = col_stats
         return stats
